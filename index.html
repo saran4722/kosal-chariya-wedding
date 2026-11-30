@@ -1031,78 +1031,110 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
   }
   var mb=document.getElementById('mbtn'),want=true,gest=['pointerdown','keydown','touchend'];
   var wa=null,waSrc=null,waBuf=null,waOn=false;
-  function upd(){var p=!au.paused||waOn;mb.classList.toggle('on',p);mb.setAttribute('aria-pressed',p);try{paintRing()}catch(e){}}
+  /* Only ONE engine may own playback at any moment:
+     'el' = the <audio> element, 'wa' = the decoded WebAudio buffer.
+     Every entry point funnels through start(), which is idempotent. */
+  var engine=null,busy=false;
+  function upd(){
+    var p=!au.paused||waOn;
+    mb.classList.toggle('on',p);mb.setAttribute('aria-pressed',p);
+    try{paintRing()}catch(e){}
+  }
   function unlisten(){gest.forEach(function(e){document.removeEventListener(e,first)})}
+  function stopEl(){try{au.pause()}catch(e){}}
+  function stopWa(){if(waSrc){try{waSrc.stop()}catch(e){}waSrc=null}waOn=false}
+  function stopAll(){stopEl();stopWa();engine=null;busy=false;upd()}
+  window.__bgmStop=stopAll;
+  window.__bgmState=function(){return {engine:engine,waOn:waOn,busy:busy,paused:au.paused,ct:au.currentTime}};
   function waStart(){
-    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
     try{
       if(!wa)wa=new AC();
-      if(wa.state==='suspended')wa.resume();
+      if(wa.state==='suspended'){try{wa.resume()}catch(e){}}
       var go=function(){if(!want||waOn)return;waPlayFrom(0)};
-      if(waBuf){go();return}
+      if(waBuf){go();return true}
       var decode=function(){
         if(!window.__bgmBytes)return;
         wa.decodeAudioData(window.__bgmBytes.buffer.slice(0),function(b){waBuf=b;go()},function(){});
       };
-      if(window.__bgmBytes){decode();return}
+      if(window.__bgmBytes){decode();return true}
       loadBgmBytes(decode);
-    }catch(e){}
+      return true;
+    }catch(e){return false}
   }
   var waT0=0,waBase=0;
   function waPlayFrom(off){
     try{
       if(!wa||!waBuf)return;
+      stopEl();                                   /* never overlap the <audio> element */
       if(waSrc){try{waSrc.stop()}catch(e){}waSrc=null}
       var dur=waBuf.duration||1,at=(off||0)%dur;if(at<0)at=0;
       waSrc=wa.createBufferSource();waSrc.buffer=waBuf;waSrc.loop=true;
       var g=wa.createGain();g.gain.value=.7;waSrc.connect(g);g.connect(wa.destination);
       waSrc.start(0,at);
-      waBase=at;waT0=wa.currentTime;waOn=true;upd();unlisten();
-    }catch(e){}
+      waBase=at;waT0=wa.currentTime;waOn=true;engine='wa';busy=false;upd();unlisten();
+    }catch(e){waOn=false;busy=false;if(engine==='wa')engine=null}
   }
-  function waStop(){if(waSrc){try{waSrc.stop()}catch(e){}waSrc=null}waOn=false;upd()}
+  function waStop(){stopWa();if(engine==='wa')engine=null;upd()}
+  function playEl(){
+    try{au.volume=.7}catch(e){}
+    var pr;
+    try{pr=au.play()}catch(e){return false}
+    if(pr&&pr.then){
+      pr.then(function(){engine='el';busy=false;upd();unlisten()},
+              function(err){busy=false;if(want)fallbackToWa(err)});
+      return true;
+    }
+    engine='el';busy=false;upd();unlisten();return true;
+  }
+  function fallbackToWa(err){
+    if(engine==='wa')return;                    /* already trying the buffer — never stack attempts */
+    console.warn('[BGM] <audio> unavailable ('+((err&&err.name)||'blocked')+') — switching to the WebAudio buffer (single stream).');
+    stopEl();engine='wa';
+    if(!waStart()){engine=null;busy=false;upd();return}
+    setTimeout(function(){
+      if(engine==='wa'&&!waOn){
+        engine=null;busy=false;
+        mb.classList.remove('on');mb.setAttribute('aria-pressed','false');
+        console.warn('[BGM] no playable audio available:',BGM_SRC);
+      }
+    },7000);
+  }
+  /* the single entry point — safe to call any number of times */
   function start(){
-    if(waOn)return;
-    au.volume=.7;var pr=au.play(),ok=false;
-    var chk=setTimeout(function(){if(want&&!waOn&&(au.paused||au.currentTime<.05))waStart()},1800);
-    if(pr&&pr.then)pr.then(function(){ok=true;clearTimeout(chk);unlisten()},function(){clearTimeout(chk);if(want)waStart()});
+    if(busy)return;
+    if(waOn||engine==='wa')return;
+    if(engine==='el'&&!au.paused)return;
+    busy=true;
+    if(!playEl()){busy=false;if(want)fallbackToWa()}
   }
-  /* force playback from inside a real user gesture (CTA + music button) */
   function bgmStart(){
     want=true;
-    try{au.volume=.7}catch(e){}
     mb.classList.add('on');mb.setAttribute('aria-pressed','true');   /* instant icon feedback */
     try{paintRing()}catch(e){}
-    start();                                                         /* audio.play() in-gesture */
-    try{paintRing()}catch(e){}
-    /* if nothing is audible a few seconds later, say so and reset the icon honestly */
-    setTimeout(function(){
-      if(want&&au.paused&&au.currentTime===0&&!waOn){
-        mb.classList.remove('on');mb.setAttribute('aria-pressed','false');
-        console.warn('[BGM] still silent after 6s — no playable audio (missing file, blocked or undecodable):',BGM_SRC);
-      }
-    },6000);
+    start();
     return true;
   }
   window.__bgmStart=bgmStart;
-  au.addEventListener('playing',function(){
-    console.info('[BGM] playing:',BGM_SRC);
-    upd();
-  });
-  au.addEventListener('stalled',function(){
-    console.warn('[BGM] stalled while buffering (large file):',BGM_SRC);
-  });
+  au.addEventListener('playing',function(){console.info('[BGM] playing:',BGM_SRC);upd()});
+  au.addEventListener('stalled',function(){console.warn('[BGM] stalled while buffering:',BGM_SRC)});
   au.addEventListener('error',function(){
     var er=au.error||{};
     console.warn('[BGM] audio failed to load → "'+BGM_SRC+'" (code '+(er.code||'?')+
-                 ', networkState '+au.networkState+'). Falling back to the decoded WebAudio buffer.');
-    if(want)waStart();
+                 ', networkState '+au.networkState+'). Using the WebAudio buffer instead.');
+    if(want)fallbackToWa();
   });
   function first(e){if(!want||mb.contains(e.target))return;start()}
   gest.forEach(function(e){document.addEventListener(e,first)});
   au.addEventListener('play',upd);au.addEventListener('pause',upd);
-  mb.addEventListener('click',function(){if(waOn){want=false;waStop();return}if(au.paused){bgmStart()}else{want=false;au.pause()}});
-  document.addEventListener('visibilitychange',function(){if(document.hidden){au.pause();if(wa&&wa.state==='running')wa.suspend()}else if(want){if(wa&&waOn)wa.resume();else if(au.paused)au.play().catch(function(){})}});
+  mb.addEventListener('click',function(){
+    if(waOn||engine==='wa'||!au.paused){want=false;stopAll();return}
+    bgmStart();
+  });
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){stopEl();if(wa&&wa.state==='running'){try{wa.suspend()}catch(e){}}}
+    else if(want){if(waOn&&wa){try{wa.resume()}catch(e){}}else if(au.paused)start()}
+  });
 
   /* ── circular timeline ring wrapped around the music button ── */
   var ringPr=document.getElementById('mringPr'),RING_C=128.81;
