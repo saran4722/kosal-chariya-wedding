@@ -1,0 +1,40 @@
+# ── OS / Explorer junk ─────────────────────────────────────────
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# ── temp / scratch files used while building the page ──────────
+_*.html
+.tmp/
+.shots/
+*.bak
+*.orig
+*.rej
+*~
+*.swp
+*.swo
+*.log
+
+# ── editors / IDEs ────────────────────────────────────────────
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# ── node / package managers (not used at runtime) ─────────────
+node_modules/
+package-lock.json
+npm-debug.log*
+yarn-error.log*
+
+# ── local preview + tooling artefacts ─────────────────────────
+.cache/
+.cdp/
+__pycache__/
+*.pyc
