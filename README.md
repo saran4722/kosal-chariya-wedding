@@ -12,6 +12,7 @@ A single-page Khmer digital wedding invitation for **ង៉ែត កុសល &
 | `song.mp3` | Background music (streamed, `./song.mp3`) |
 | `Image/` | Original photo sources (the page itself embeds them as base64) |
 | `soumages-book-opening.mp3` | Original page-turn sound (also embedded inline) |
+| `apps-script/wishes.gs` | Paste-ready Google Apps Script that stores guest wishes in a Google Sheet (see below) |
 
 ## Features
 
@@ -37,17 +38,32 @@ Music needs to be served over HTTP (not `file://`) so the audio element can stre
 
 Out of the box, wishes are stored per browser in `localStorage` — safe, but only the
 guest who wrote one sees it. To let **every visitor** read every wish, connect a shared
-endpoint: set `WISHES_API_URL` in the wishes script inside `index.html` (see the
-`WISHES STORAGE — CONFIGURATION` comment there for the full step-by-step, including a
-ready-to-paste Google Apps Script for a Google Sheet).
+Google Sheet endpoint. It takes about five minutes:
+
+1. **Sheet** — create a Google Sheet, rename its first tab to `Wishes`, leave it empty.
+   Copy the id from `docs.google.com/spreadsheets/d/<THIS_ID>/edit`.
+2. **Script** — https://script.google.com → New project → paste the whole of
+   [`apps-script/wishes.gs`](apps-script/wishes.gs) → set `SHEET_ID` to the id from step 1.
+3. **Deploy** — Deploy → New deployment → gear icon → Web app, with
+   **Execute as: Me** and **Who has access: Anyone** → Deploy → Authorize → copy the
+   URL ending in `/exec` (shape: `https://script.google.com/macros/s/AKfycb…/exec`).
+4. **Wire it up** — in `index.html`, the wishes script, set
+   `var WISHES_API_URL = '<that /exec URL>';` (the block above it says
+   `★ CONFIG SPOT ★`), then commit and push.
+
+Afterwards, changes to the Apps Script only need
+*Deploy → Manage deployments → Edit → Version: New version* — the `/exec` URL stays put.
 
 | Situation | Behaviour |
 | --- | --- |
 | `WISHES_API_URL` empty | Wishes live in this browser only (`localStorage`) |
 | Endpoint configured | List is fetched on load; new wishes are POSTed, then the list refreshes |
-| Offline / endpoint down | Falls back to the local cache, the guest still sees their card, and unsynced wishes are queued and uploaded on the next successful load |
+| Offline / endpoint down / endpoint replies `ok:false` | Falls back to the local cache, the guest still sees their card, and the wish is queued and retried on the next successful load |
 
-Rendering is always `textContent`-based, so guest input can never inject markup.
+The endpoint contract is `GET` → `[{name, message, time}, …]` (newest first) and
+`POST {name, message, time}`; the page posts as `text/plain` so the browser skips the
+CORS preflight Apps Script cannot answer. Rendering is always `textContent`-based, so
+guest input can never inject markup.
 
 ## Deploy
 

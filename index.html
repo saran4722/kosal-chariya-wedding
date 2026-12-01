@@ -1366,69 +1366,71 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
 <script>
 (function(){
   /* ══ WISHES STORAGE — CONFIGURATION ══════════════════════════════════════
-     This controls where guest wishes are saved and read from.
+     Where guest wishes are saved and read from. Two modes:
 
-     1) Do nothing (default): wishes are stored in this browser only, via
-        localStorage. They survive reloads, but each visitor sees only their
-        own wishes — nothing is shared.
+     ── MODE A · local only (default, nothing to do) ──────────────────────
+     Wishes live in this browser (localStorage). They survive reloads, but a
+     visitor only ever sees the wishes written in their own browser.
 
-     2) Share wishes between all visitors (recommended): create a free Google
-        Apps Script Web App and paste its /exec URL into WISHES_API_URL below.
+     ── MODE B · shared with every visitor (recommended) ──────────────────
+     Wishes are stored in a Google Sheet and read back for everyone through a
+     free Google Apps Script Web App. Setup (≈5 minutes):
 
-        a. Create a Google Sheet with one tab named "Wishes" and a header row:
-             A1 = name   B1 = message   C1 = time
-        b. Open script.google.com → New project, paste the code below and set
-           SHEET_ID to the id from your sheet URL
-           (docs.google.com/spreadsheets/d/<SHEET_ID>/edit):
+       1. Create a Google Sheet and rename its first tab to  Wishes .
+          Leave it empty — the script writes the header row itself:
+              A1 name | B1 message | C1 time
+          Copy the sheet id from the URL:
+              docs.google.com/spreadsheets/d/<THIS_LONG_ID>/edit
 
-             const SHEET_ID = 'YOUR_SPREADSHEET_ID';
-             const TAB      = 'Wishes';
+       2. Open https://script.google.com → New project, delete the sample
+          code and paste the complete script from the repo file
+              apps-script/wishes.gs
+          (it contains doGet + doPost and is commented step by step).
+          Set its SHEET_ID to the id from step 1.
 
-             function sheet() {
-               return SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB);
-             }
-             function doGet() {                       // GET  → all wishes
-               return json(readAll());
-             }
-             function doPost(e) {                     // POST → add one wish
-               const b = JSON.parse(e.postData.contents);
-               sheet().appendRow([String(b.name || ''), String(b.message || ''),
-                                  String(b.time || new Date().toISOString())]);
-               return json({ ok: true });
-             }
-             function readAll() {
-               return sheet().getDataRange().getValues().slice(1)
-                 .filter(r => r[1])
-                 .map(r => ({ name: String(r[0] || ''),
-                              message: String(r[1] || ''),
-                              time: r[2] instanceof Date
-                                    ? r[2].toISOString() : String(r[2] || '') }));
-             }
-             function json(o) {
-               return ContentService.createTextOutput(JSON.stringify(o))
-                 .setMimeType(ContentService.MimeType.JSON);
-             }
+       3. Deploy → New deployment → gear icon → Web app
+              Description    : wedding wishes
+              Execute as     : Me
+              Who has access : Anyone      ← required, so guests can read
+          → Deploy → Authorize access → copy the Web app URL that ends in
+          /exec , e.g. https://script.google.com/macros/s/AKfycb…/exec
 
-        c. Deploy → New deployment → select type "Web app",
-           "Execute as" = Me, "Who has access" = Anyone → Deploy,
-           then copy the https://script.google.com/macros/s/…/exec URL.
-        d. Paste that URL into WISHES_API_URL below and commit. From then on
-           every visitor loads the shared list and their wish goes to the
-           Sheet. After editing the Apps Script, redeploy with
-           Manage deployments → Edit → Version: New version.
+       4. Paste that URL into the CONFIG SPOT a few lines below:
 
-     3) Any JSON REST endpoint works too, as long as it:
-          GET  → returns [{"name","message","time"}, …]
-                 (an object map such as {"id1":{…}} — Firebase Realtime
-                 Database style — or {"wishes":[…]} is also accepted)
-          POST → accepts {"name","message","time"} as a JSON body
-        Example: https://<your-project>.firebaseio.com/wishes.json
+═══════════════════════════════════════════════════════════════════════════
+   var WISHES_API_URL = '';   ← ★ CONFIG SPOT ★ paste the /exec URL between
+═══════════════════════════════════════════════════════════════════════════
 
-     The endpoint is optional and additive. With no URL configured, a bad URL,
-     or no network, the page silently falls back to localStorage and still
-     shows the wish the guest just wrote; unsynced wishes are queued locally
-     and uploaded automatically on the next successful load. */
-  var WISHES_API_URL = '';   /* e.g. 'https://script.google.com/macros/s/AKfy…/exec' */
+          the quotes, e.g.
+              var WISHES_API_URL = 'https://script.google.com/macros/s/AKfycb…/exec';
+          then commit + push. From then on every visitor loads the shared
+          list, and each new wish is appended to the Wishes sheet.
+
+       5. Changed the Apps Script later? Deploy → Manage deployments → edit
+          the current deployment → Version: New version → Deploy. The /exec
+          URL stays the same, so index.html needs no change.
+
+     ── How the page talks to the endpoint ─────────────────────────────────
+       GET  <url>  → [{"name":"…","message":"…","time":"2026-12-01T…Z"}, …]
+                     newest first; an object map (Firebase style) or
+                     {"wishes":[…]} is accepted too.
+       POST <url>  → body {"name","message","time"} sent as text/plain, which
+                     keeps it a "simple" CORS request (Apps Script cannot
+                     answer a preflight). A reply with ok:false is treated as
+                     a failure and the wish stays queued.
+
+     Any other JSON REST endpoint with the same shape works as well, e.g.
+     https://<your-project>.firebaseio.com/wishes.json
+
+     ── Fallback, always on ───────────────────────────────────────────────
+     With no URL, a bad URL, or no network the page silently falls back to
+     localStorage: the guest still sees their own wish straight away, it is
+     marked "queued" and uploaded automatically on the next successful load
+     (see flushQueue()). Rendering is always textContent-based, so guest input
+     can never inject markup. */
+  var WISHES_API_URL = '';   /* ★ CONFIG SPOT ★ paste the /exec URL inside the quotes,
+                                e.g. 'https://script.google.com/macros/s/AKfycb…/exec'.
+                                Empty = local-only mode (see the block above). */
   var WISH_KEY   = 'kosalChariyaWishes.v1';   /* localStorage cache + offline queue */
   var WISH_MAX   = 60;                        /* newest N wishes kept and rendered */
   var WISH_FETCH_TIMEOUT = 8000;              /* ms before a slow endpoint is skipped */
@@ -1519,13 +1521,19 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
   function postRemote(w){
     if(!WISHES_API_URL||!canFetch)return Promise.reject(new Error('not configured'));
     /* text/plain keeps this a "simple" request, so the browser skips the CORS
-       preflight that Google Apps Script cannot answer. */
+       preflight that Google Apps Script cannot answer. The Apps Script always
+       replies 200, so a JSON body of {"ok":false,…} is the real failure. */
     return withTimeout(fetch(WISHES_API_URL,{
       method:'POST',mode:'cors',redirect:'follow',cache:'no-store',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
       body:JSON.stringify({name:w.name,message:w.text,time:w.time})
     }).then(function(r){
       if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.text();
+    }).then(function(txt){
+      var data=null;
+      try{data=JSON.parse(txt)}catch(e){data=null}
+      if(data&&data.ok===false)throw new Error(data.error||'rejected by endpoint');
       return true;
     }));
   }
