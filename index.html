@@ -1567,12 +1567,15 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
       });
     },Promise.resolve()).then(function(){flushing=false},function(){flushing=false});
   }
-  /* Load the shared list, merge it with the local cache and repaint. Any
+  /* Load the shared list, merge it with the local cache and repaint.
+     Once the fetch succeeds the sheet is the source of truth: only queued
+     (not-yet-uploaded) local wishes are kept on top of it, so a wish that was
+     removed from the sheet also disappears from every cached browser. Any
      failure (offline, endpoint not deployed yet, CORS) keeps the cache. */
   function refreshFromApi(){
     if(!apiReady())return Promise.resolve(readCache());
     return fetchRemote().then(function(remote){
-      var merged=mergeLists(remote,readCache());
+      var merged=mergeLists(remote,readCache().filter(function(w){return w.queued}));
       writeCache(merged);renderWishes(merged);
       return flushQueue().then(function(){return merged});
     }).catch(function(){return readCache()});
