@@ -1365,34 +1365,201 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
 </script>
 <script>
 (function(){
-  /* Shared-storage hook ----------------------------------------------------
-     Wishes are kept in this browser's localStorage (WISH_KEY) so they survive
-     reloads. To let every visitor see every wish, point WISH_ENDPOINT at a
-     form/webhook (e.g. a Google Apps Script web app that appends a row to a
-     Sheet) and fetch the list back from it; addWish()/renderAll() below stay
-     the single source of truth, so only those two functions need swapping. */
-  var WISH_ENDPOINT = '';
-  var WISH_KEY = 'kosalChariyaWishes.v1';
-  var WISH_MAX = 60;
+  /* ══ WISHES STORAGE — CONFIGURATION ══════════════════════════════════════
+     This controls where guest wishes are saved and read from.
+
+     1) Do nothing (default): wishes are stored in this browser only, via
+        localStorage. They survive reloads, but each visitor sees only their
+        own wishes — nothing is shared.
+
+     2) Share wishes between all visitors (recommended): create a free Google
+        Apps Script Web App and paste its /exec URL into WISHES_API_URL below.
+
+        a. Create a Google Sheet with one tab named "Wishes" and a header row:
+             A1 = name   B1 = message   C1 = time
+        b. Open script.google.com → New project, paste the code below and set
+           SHEET_ID to the id from your sheet URL
+           (docs.google.com/spreadsheets/d/<SHEET_ID>/edit):
+
+             const SHEET_ID = 'YOUR_SPREADSHEET_ID';
+             const TAB      = 'Wishes';
+
+             function sheet() {
+               return SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB);
+             }
+             function doGet() {                       // GET  → all wishes
+               return json(readAll());
+             }
+             function doPost(e) {                     // POST → add one wish
+               const b = JSON.parse(e.postData.contents);
+               sheet().appendRow([String(b.name || ''), String(b.message || ''),
+                                  String(b.time || new Date().toISOString())]);
+               return json({ ok: true });
+             }
+             function readAll() {
+               return sheet().getDataRange().getValues().slice(1)
+                 .filter(r => r[1])
+                 .map(r => ({ name: String(r[0] || ''),
+                              message: String(r[1] || ''),
+                              time: r[2] instanceof Date
+                                    ? r[2].toISOString() : String(r[2] || '') }));
+             }
+             function json(o) {
+               return ContentService.createTextOutput(JSON.stringify(o))
+                 .setMimeType(ContentService.MimeType.JSON);
+             }
+
+        c. Deploy → New deployment → select type "Web app",
+           "Execute as" = Me, "Who has access" = Anyone → Deploy,
+           then copy the https://script.google.com/macros/s/…/exec URL.
+        d. Paste that URL into WISHES_API_URL below and commit. From then on
+           every visitor loads the shared list and their wish goes to the
+           Sheet. After editing the Apps Script, redeploy with
+           Manage deployments → Edit → Version: New version.
+
+     3) Any JSON REST endpoint works too, as long as it:
+          GET  → returns [{"name","message","time"}, …]
+                 (an object map such as {"id1":{…}} — Firebase Realtime
+                 Database style — or {"wishes":[…]} is also accepted)
+          POST → accepts {"name","message","time"} as a JSON body
+        Example: https://<your-project>.firebaseio.com/wishes.json
+
+     The endpoint is optional and additive. With no URL configured, a bad URL,
+     or no network, the page silently falls back to localStorage and still
+     shows the wish the guest just wrote; unsynced wishes are queued locally
+     and uploaded automatically on the next successful load. */
+  var WISHES_API_URL = '';   /* e.g. 'https://script.google.com/macros/s/AKfy…/exec' */
+  var WISH_KEY   = 'kosalChariyaWishes.v1';   /* localStorage cache + offline queue */
+  var WISH_MAX   = 60;                        /* newest N wishes kept and rendered */
+  var WISH_FETCH_TIMEOUT = 8000;              /* ms before a slow endpoint is skipped */
+
   var btn=document.getElementById('wishSend'),nm=document.getElementById('wishName'),
       msg=document.getElementById('wishMsg'),st=document.getElementById('wishStatus'),
       list=document.getElementById('wishList');
   if(!btn)return;
 
-  function readWishes(){
+  /* One wish is always {name, text, time, queued?}. The wire format uses
+     "message"; every incoming shape is normalized here. */
+  function normalize(w){
+    if(!w||typeof w!=='object')return null;
+    var text=typeof w.text==='string'?w.text:(typeof w.message==='string'?w.message:'');
+    if(!text)return null;
+    var time=(typeof w.time==='string'&&!isNaN(Date.parse(w.time)))?w.time:'';
+    return {name:typeof w.name==='string'?w.name:'',text:text,time:time,queued:!!w.queued};
+  }
+  function normalizeList(data){
+    var raw=[];
+    if(data===null||data===undefined)return [];
+    if(Array.isArray(data))raw=data;
+    else if(typeof data==='object'){
+      if(Array.isArray(data.wishes))raw=data.wishes;
+      else raw=Object.keys(data).map(function(k){return data[k]});
+    }
+    var out=[];
+    for(var i=0;i<raw.length;i++){
+      var w=normalize(raw[i]);
+      if(w)out.push(w);
+    }
+    return sortNewest(out);
+  }
+  function wishKey(w){return (w.time||'')+'|'+w.text}
+  function sortNewest(a){
+    return a.slice().sort(function(x,y){
+      var tx=x.time?Date.parse(x.time):0,ty=y.time?Date.parse(y.time):0;
+      return ty-tx;
+    });
+  }
+  /* Newest first, de-duplicated by time+text, capped at WISH_MAX. The queued
+     flag survives the merge so an unsynced wish is never marked as sent. */
+  function mergeLists(){
+    var map={},order=[],i,j,arr,k,w;
+    for(i=0;i<arguments.length;i++){
+      arr=arguments[i]||[];
+      for(j=0;j<arr.length;j++){
+        w=arr[j];k=wishKey(w);
+        if(!map[k]){map[k]=w;order.push(k)}
+        else if(w.queued)map[k]=w;
+      }
+    }
+    return sortNewest(order.map(function(x){return map[x]})).slice(0,WISH_MAX);
+  }
+
+  function readCache(){
     var raw=null;
     try{raw=localStorage.getItem(WISH_KEY)}catch(e){raw=null}
     if(!raw)return [];
-    var a=null;
-    try{a=JSON.parse(raw)}catch(e){return []}
-    if(!a||!a.length)return [];
-    return a.filter(function(w){return w&&typeof w.text==='string'&&w.text}).map(function(w){
-      return {name:typeof w.name==='string'?w.name:'',text:w.text,time:typeof w.time==='string'?w.time:''};
-    });
+    try{return normalizeList(JSON.parse(raw))}catch(e){return []}
   }
-  function writeWishes(a){
+  function writeCache(a){
     try{localStorage.setItem(WISH_KEY,JSON.stringify(a.slice(0,WISH_MAX)))}catch(e){}
   }
+
+  /* ── shared endpoint (optional) ───────────────────────────────────────── */
+  var canFetch=(typeof fetch==='function');
+  function withTimeout(p){
+    return new Promise(function(res,rej){
+      var done=false;
+      var t=setTimeout(function(){if(!done){done=true;rej(new Error('timeout'))}},WISH_FETCH_TIMEOUT);
+      p.then(function(v){if(!done){done=true;clearTimeout(t);res(v)}},
+             function(e){if(!done){done=true;clearTimeout(t);rej(e)}});
+    });
+  }
+  function fetchRemote(){
+    if(!WISHES_API_URL||!canFetch)return Promise.reject(new Error('not configured'));
+    var url=WISHES_API_URL+(WISHES_API_URL.indexOf('?')<0?'?':'&')+'_t='+Date.now();
+    return withTimeout(fetch(url,{method:'GET',cache:'no-store'}).then(function(r){
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.text();
+    }).then(function(txt){
+      var data=null;
+      try{data=JSON.parse(txt)}catch(e){throw new Error('bad JSON')}
+      return normalizeList(data);
+    }));
+  }
+  function postRemote(w){
+    if(!WISHES_API_URL||!canFetch)return Promise.reject(new Error('not configured'));
+    /* text/plain keeps this a "simple" request, so the browser skips the CORS
+       preflight that Google Apps Script cannot answer. */
+    return withTimeout(fetch(WISHES_API_URL,{
+      method:'POST',mode:'cors',redirect:'follow',cache:'no-store',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({name:w.name,message:w.text,time:w.time})
+    }).then(function(r){
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return true;
+    }));
+  }
+  function markSynced(w){
+    var a=readCache(),k=wishKey(w);
+    for(var i=0;i<a.length;i++){
+      if(wishKey(a[i])===k&&a[i].queued){a[i].queued=false;writeCache(a);return}
+    }
+  }
+  var flushing=false;
+  function flushQueue(){                      /* retry wishes saved while offline */
+    if(!WISHES_API_URL||!canFetch||flushing)return Promise.resolve();
+    var queued=readCache().filter(function(w){return w.queued});
+    if(!queued.length)return Promise.resolve();
+    flushing=true;
+    return queued.reduce(function(chain,w){
+      return chain.then(function(){
+        return postRemote(w).then(function(){markSynced(w)})
+          .catch(function(){/* stays queued for the next visit */});
+      });
+    },Promise.resolve()).then(function(){flushing=false},function(){flushing=false});
+  }
+  /* Load the shared list, merge it with the local cache and repaint. Any
+     failure (offline, endpoint not deployed yet, CORS) keeps the cache. */
+  function refreshFromApi(){
+    if(!WISHES_API_URL||!canFetch)return Promise.resolve(readCache());
+    return fetchRemote().then(function(remote){
+      var merged=mergeLists(remote,readCache());
+      writeCache(merged);renderWishes(merged);
+      return flushQueue().then(function(){return merged});
+    }).catch(function(){return readCache()});
+  }
+
+  /* ── rendering (always textContent — guest input is never parsed as HTML) ─ */
   var KH_DIGITS='០១២៣៤៥៦៧៨៩';
   var KH_MONTHS=['មករា','កុម្ភៈ','មីនា','មេសា','ឧសភា','មិថុនា','កក្កដា','សីហា','កញ្ញា','តុលា','វិច្ឆិកា','ធ្នូ'];
   function khNum(n){return String(n).replace(/\d/g,function(d){return KH_DIGITS[d]})}
@@ -1426,33 +1593,44 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
     for(var i=0;i<a.length;i++)list.appendChild(wishCard(a[i]));
   }
   function addWish(name,text){
-    var w={name:name||'',text:text,time:new Date().toISOString()};
-    var a=readWishes();a.unshift(w);writeWishes(a);
-    if(!list)return;
-    var e=list.querySelector('.wish-empty');
-    if(e)list.removeChild(e);
-    list.insertBefore(wishCard(w),list.firstChild);
+    var w={name:name||'',text:text,time:new Date().toISOString(),queued:!!WISHES_API_URL};
+    writeCache(mergeLists([w],readCache()));
+    if(list){
+      var e=list.querySelector('.wish-empty');
+      if(e)list.removeChild(e);
+      list.insertBefore(wishCard(w),list.firstChild);
+    }
+    return w;
   }
-  renderWishes(readWishes());
-  window.addEventListener('storage',function(ev){
-    if(ev.key===WISH_KEY||ev.key===null)renderWishes(readWishes());
+
+  /* ── wiring ───────────────────────────────────────────────────────────── */
+  renderWishes(readCache());          /* instant paint from this browser */
+  refreshFromApi().then(function(a){  /* then adopt the shared list, if any */
+    if(a&&a.length)renderWishes(a);
   });
+  window.addEventListener('storage',function(ev){
+    if(ev.key===WISH_KEY||ev.key===null)renderWishes(readCache());
+  });
+  window.addEventListener('online',function(){refreshFromApi()});
+
   btn.addEventListener('click',function(){
     var name=nm.value.trim(),text=msg.value.trim();
     if(!text){st.textContent='សូមសរសេរសារជូនពរមុនផ្ញើ';return;}
-    if(!WISH_ENDPOINT){
+    var w=addWish(name,text);
+    nm.value='';msg.value='';
+    if(!WISHES_API_URL||!canFetch){
       st.textContent='អរគុណសម្រាប់សារជូនពរ!';
-      msg.value='';nm.value='';
-      addWish(name,text);
       return;
     }
     btn.disabled=true;st.textContent='កំពុងផ្ញើ...';
-    fetch(WISH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:name,message:text,time:new Date().toISOString()})})
-      .then(function(r){if(!r.ok)throw new Error(r.status);
-        st.textContent='អរគុណសម្រាប់សារជូនពរ!';addWish(name,text);msg.value='';nm.value='';})
-      .catch(function(){st.textContent='មិនអាចផ្ញើបានទេ សូមព្យាយាមម្តងទៀត'})
-      .then(function(){btn.disabled=false;});
+    postRemote(w).then(function(){
+      markSynced(w);
+      st.textContent='អរគុណសម្រាប់សារជូនពរ!';
+      return refreshFromApi();     /* pick up wishes other guests added */
+    }).catch(function(){
+      /* saved locally and queued — it uploads on the next successful load */
+      st.textContent='អរគុណសម្រាប់សារជូនពរ! · នឹងបញ្ជូនឡើងវិញពេលភ្ជាប់អ៊ីនធឺណិត';
+    }).then(function(){btn.disabled=false});
   });
 })();
 </script>

@@ -33,6 +33,22 @@ py -m http.server 8000
 
 Music needs to be served over HTTP (not `file://`) so the audio element can stream.
 
+## Guest wishes (សារជូនពរ)
+
+Out of the box, wishes are stored per browser in `localStorage` — safe, but only the
+guest who wrote one sees it. To let **every visitor** read every wish, connect a shared
+endpoint: set `WISHES_API_URL` in the wishes script inside `index.html` (see the
+`WISHES STORAGE — CONFIGURATION` comment there for the full step-by-step, including a
+ready-to-paste Google Apps Script for a Google Sheet).
+
+| Situation | Behaviour |
+| --- | --- |
+| `WISHES_API_URL` empty | Wishes live in this browser only (`localStorage`) |
+| Endpoint configured | List is fetched on load; new wishes are POSTed, then the list refreshes |
+| Offline / endpoint down | Falls back to the local cache, the guest still sees their card, and unsynced wishes are queued and uploaded on the next successful load |
+
+Rendering is always `textContent`-based, so guest input can never inject markup.
+
 ## Deploy
 
 GitHub Pages serves `main` → `/ (root)`, so `index.html` must stay at the repository root.
