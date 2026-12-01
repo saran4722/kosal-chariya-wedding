@@ -1395,14 +1395,16 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
           → Deploy → Authorize access → copy the Web app URL that ends in
           /exec , e.g. https://script.google.com/macros/s/AKfycb…/exec
 
-       4. Paste that URL into the CONFIG SPOT a few lines below:
+       4. Paste that URL into WISHES_API_URL — the ★ CONFIG SPOT ★ assignment a
+          few lines below this comment. It is already filled in with the live
+          deployment, so you only need to replace it if you deploy a new web
+          app (a new deployment id = a new /exec URL):
 
 ═══════════════════════════════════════════════════════════════════════════
-   var WISHES_API_URL = '';   ← ★ CONFIG SPOT ★ paste the /exec URL between
+   var WISHES_API_URL = 'https://script.google.com/macros/s/…/exec';
+   ← ★ CONFIG SPOT ★ the real URL sits right below this comment
 ═══════════════════════════════════════════════════════════════════════════
 
-          the quotes, e.g.
-              var WISHES_API_URL = 'https://script.google.com/macros/s/AKfycb…/exec';
           then commit + push. From then on every visitor loads the shared
           list, and each new wish is appended to the Wishes sheet.
 
@@ -1428,12 +1430,22 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
      marked "queued" and uploaded automatically on the next successful load
      (see flushQueue()). Rendering is always textContent-based, so guest input
      can never inject markup. */
-  var WISHES_API_URL = '';   /* ★ CONFIG SPOT ★ paste the /exec URL inside the quotes,
-                                e.g. 'https://script.google.com/macros/s/AKfycb…/exec'.
-                                Empty = local-only mode (see the block above). */
+  var WISHES_API_URL = 'https://script.google.com/macros/s/AKfycbwImPg8Uw6TNHcybqE7r5OKipt2JFnSVK4QeUVvLRrDAbYUMBi7jeDKu56aN3YBz7-LDQ/exec';
   var WISH_KEY   = 'kosalChariyaWishes.v1';   /* localStorage cache + offline queue */
   var WISH_MAX   = 60;                        /* newest N wishes kept and rendered */
   var WISH_FETCH_TIMEOUT = 8000;              /* ms before a slow endpoint is skipped */
+
+  /* Trim the configured URL once and decide whether it is usable. Anything that
+     is not a plain https endpoint (empty, a leftover placeholder, a half-pasted
+     string) counts as "not configured", so the page quietly stays in
+     local-only mode instead of hammering a broken URL. */
+  var API = String(WISHES_API_URL || '').replace(/\s+/g, '');
+  var canFetch = (typeof fetch === 'function');
+  function apiReady(){
+    return canFetch && API.length > 8 && /^https:\/\/[^\s]+$/i.test(API)
+           && API.indexOf('PASTE') < 0 && API.indexOf('YOUR_') < 0
+           && API.indexOf('…') < 0;
+  }
 
   var btn=document.getElementById('wishSend'),nm=document.getElementById('wishName'),
       msg=document.getElementById('wishMsg'),st=document.getElementById('wishStatus'),
@@ -1497,7 +1509,6 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
   }
 
   /* ── shared endpoint (optional) ───────────────────────────────────────── */
-  var canFetch=(typeof fetch==='function');
   function withTimeout(p){
     return new Promise(function(res,rej){
       var done=false;
@@ -1507,8 +1518,8 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
     });
   }
   function fetchRemote(){
-    if(!WISHES_API_URL||!canFetch)return Promise.reject(new Error('not configured'));
-    var url=WISHES_API_URL+(WISHES_API_URL.indexOf('?')<0?'?':'&')+'_t='+Date.now();
+    if(!apiReady())return Promise.reject(new Error('not configured'));
+    var url=API+(API.indexOf('?')<0?'?':'&')+'_t='+Date.now();
     return withTimeout(fetch(url,{method:'GET',cache:'no-store'}).then(function(r){
       if(!r.ok)throw new Error('HTTP '+r.status);
       return r.text();
@@ -1519,11 +1530,11 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
     }));
   }
   function postRemote(w){
-    if(!WISHES_API_URL||!canFetch)return Promise.reject(new Error('not configured'));
+    if(!apiReady())return Promise.reject(new Error('not configured'));
     /* text/plain keeps this a "simple" request, so the browser skips the CORS
        preflight that Google Apps Script cannot answer. The Apps Script always
        replies 200, so a JSON body of {"ok":false,…} is the real failure. */
-    return withTimeout(fetch(WISHES_API_URL,{
+    return withTimeout(fetch(API,{
       method:'POST',mode:'cors',redirect:'follow',cache:'no-store',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
       body:JSON.stringify({name:w.name,message:w.text,time:w.time})
@@ -1545,7 +1556,7 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
   }
   var flushing=false;
   function flushQueue(){                      /* retry wishes saved while offline */
-    if(!WISHES_API_URL||!canFetch||flushing)return Promise.resolve();
+    if(!apiReady()||flushing)return Promise.resolve();
     var queued=readCache().filter(function(w){return w.queued});
     if(!queued.length)return Promise.resolve();
     flushing=true;
@@ -1559,7 +1570,7 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
   /* Load the shared list, merge it with the local cache and repaint. Any
      failure (offline, endpoint not deployed yet, CORS) keeps the cache. */
   function refreshFromApi(){
-    if(!WISHES_API_URL||!canFetch)return Promise.resolve(readCache());
+    if(!apiReady())return Promise.resolve(readCache());
     return fetchRemote().then(function(remote){
       var merged=mergeLists(remote,readCache());
       writeCache(merged);renderWishes(merged);
@@ -1601,7 +1612,7 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
     for(var i=0;i<a.length;i++)list.appendChild(wishCard(a[i]));
   }
   function addWish(name,text){
-    var w={name:name||'',text:text,time:new Date().toISOString(),queued:!!WISHES_API_URL};
+    var w={name:name||'',text:text,time:new Date().toISOString(),queued:apiReady()};
     writeCache(mergeLists([w],readCache()));
     if(list){
       var e=list.querySelector('.wish-empty');
@@ -1626,7 +1637,7 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
     if(!text){st.textContent='សូមសរសេរសារជូនពរមុនផ្ញើ';return;}
     var w=addWish(name,text);
     nm.value='';msg.value='';
-    if(!WISHES_API_URL||!canFetch){
+    if(!apiReady()){
       st.textContent='អរគុណសម្រាប់សារជូនពរ!';
       return;
     }
