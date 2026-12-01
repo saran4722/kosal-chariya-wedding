@@ -547,6 +547,34 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
 .wish-box button{font:inherit;font-size:16px;padding:12px;border:0;border-radius:999px;background:var(--rose);color:#fff;cursor:pointer;box-shadow:0 4px 12px rgba(184,50,95,.3)}
 .wish-box button:disabled{opacity:.6;cursor:default}
 .wish-status{min-height:1.4em;margin:4px 0 0;color:var(--tx2);font-size:14px}
+/* submitted wishes render below the form */
+.wish-list{max-width:420px;margin:22px auto 0;display:flex;flex-direction:column;gap:12px;text-align:left}
+.wish-empty{margin:0;text-align:center;font-size:13.5px;line-height:1.9;color:var(--tx2);opacity:.85}
+.wish-card{position:relative;background:#fffaf7;border:1px solid rgba(200,164,86,.7);border-radius:16px;
+  padding:14px 16px 13px;box-shadow:0 8px 20px rgba(138,94,20,.12);animation:wishIn .5s ease both}
+.wish-card::before{content:"";position:absolute;inset:6px;border-radius:11px;border:1px dashed rgba(200,164,86,.45);pointer-events:none}
+.wish-card h3{margin:0 0 7px;font-size:15px;font-weight:700;line-height:1.7;color:var(--rose);display:flex;align-items:flex-start;gap:7px}
+.wish-card h3::before{content:"\2740";flex:0 0 auto;font-size:12px;line-height:2.1;color:var(--gold)}
+.wish-card p{margin:0;font-size:14.5px;line-height:1.95;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.wish-card time{display:block;margin-top:9px;font-size:11.5px;line-height:1.6;color:#9a7a8a;letter-spacing:.02em}
+@keyframes wishIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* host contact buttons */
+.host{position:relative;padding:32px 22px 30px;text-align:center;background:linear-gradient(180deg,#f8e1ea,var(--sec))}
+.host-ttl{margin:0 0 4px;font-size:21px;color:var(--tx)}
+.host-sub{margin:0 0 18px;font-size:14px;line-height:1.9;color:var(--tx2)}
+.host-links{display:flex;flex-direction:column;gap:12px;max-width:380px;margin:0 auto}
+.host-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 18px;
+  border-radius:999px;text-decoration:none;font-size:15.5px;line-height:1.3;font-weight:700;letter-spacing:.01em;
+  background:linear-gradient(135deg,#c9457a,var(--rose));color:#fff;border:1px solid rgba(200,164,86,.9);
+  box-shadow:0 6px 16px rgba(184,50,95,.24),inset 0 1px 0 rgba(255,255,255,.32);
+  transition:transform .2s ease,box-shadow .2s ease;-webkit-tap-highlight-color:transparent}
+.host-btn.tg{background:#fffaf5;color:var(--rose);border-color:var(--gold);box-shadow:0 6px 16px rgba(138,94,20,.16),inset 0 1px 0 #fff}
+.host-btn:hover{transform:translateY(-1px)}
+.host-btn:active{transform:scale(.985)}
+.host-btn:focus-visible{outline:3px solid #c2a05e;outline-offset:3px}
+.host-btn svg{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.host-btn .lbl{display:flex;flex-direction:column;align-items:flex-start;line-height:1.3}
+.host-btn .lbl small{font-size:11px;font-weight:400;opacity:.86;letter-spacing:.04em}
 /* ══ stage curtain: red velvet drapes sway, then part slowly through drifting mist ══ */
 .curtain{display:none;position:fixed;inset:0;z-index:65;pointer-events:none;overflow:hidden;transition:opacity 1.2s ease}
 .curtain.show{display:block}
@@ -816,6 +844,21 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
       <textarea id="wishMsg" rows="4" maxlength="500" placeholder="សរសេរសារជូនពរ..."></textarea>
       <button id="wishSend" type="button">ផ្ញើសារ</button>
       <p id="wishStatus" class="wish-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="wish-list" id="wishList" aria-live="polite" aria-label="សារជូនពរដែលបានផ្ញើ"></div>
+  </section>
+  <section class="host" id="contact" aria-labelledby="hostTtl">
+    <h2 class="host-ttl khn" id="hostTtl">ទំនាក់ទំនងម្ចាស់ផ្ទះ</h2>
+    <p class="host-sub">សូមទាក់ទងមកយើងខ្ញុំ ប្រសិនបើត្រូវការព័ត៌មានបន្ថែម</p>
+    <div class="host-links">
+      <a class="host-btn call" href="tel:+855969726928">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h2.2l1.4 3.6-1.8 1.3a11.6 11.6 0 0 0 5.2 5.2l1.3-1.8 3.6 1.4v2.2a3 3 0 0 1-3.3 3A15.8 15.8 0 0 1 3.6 6.8a3 3 0 0 1 3-3.3z"/></svg>
+        <span class="lbl"><small>ទូរស័ព្ទ</small>+855 96 972 6928</span>
+      </a>
+      <a class="host-btn tg" href="https://t.me/Kusl4444" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4.2 2.9 11.1c-.9.3-.9 1.5.1 1.7l4.3 1.1 1.6 4.9c.2.7 1.1.9 1.6.3l2.3-2.4 4.2 3.1c.6.4 1.4.1 1.6-.6L22.7 5.3c.2-.9-.7-1.5-1.7-1.1z"/><path d="M8.9 14.1 17 7.6l-6.2 7.3"/></svg>
+        <span class="lbl"><small>តេឡេក្រាម · @Kusl4444</small>ផ្ញើសារតាម Telegram</span>
+      </a>
     </div>
   </section>
   <section class="thanks">
@@ -1322,25 +1365,92 @@ body main .det .btn.gold{background:linear-gradient(135deg,#f7ecc9,#dcc185 55%,#
 </script>
 <script>
 (function(){
-  /* Set this to a form/webhook URL (e.g. a Google Apps Script web app) so messages are saved.
-     Leave empty to only show the thank-you message without saving. */
+  /* Shared-storage hook ----------------------------------------------------
+     Wishes are kept in this browser's localStorage (WISH_KEY) so they survive
+     reloads. To let every visitor see every wish, point WISH_ENDPOINT at a
+     form/webhook (e.g. a Google Apps Script web app that appends a row to a
+     Sheet) and fetch the list back from it; addWish()/renderAll() below stay
+     the single source of truth, so only those two functions need swapping. */
   var WISH_ENDPOINT = '';
+  var WISH_KEY = 'kosalChariyaWishes.v1';
+  var WISH_MAX = 60;
   var btn=document.getElementById('wishSend'),nm=document.getElementById('wishName'),
-      msg=document.getElementById('wishMsg'),st=document.getElementById('wishStatus');
+      msg=document.getElementById('wishMsg'),st=document.getElementById('wishStatus'),
+      list=document.getElementById('wishList');
   if(!btn)return;
+
+  function readWishes(){
+    var raw=null;
+    try{raw=localStorage.getItem(WISH_KEY)}catch(e){raw=null}
+    if(!raw)return [];
+    var a=null;
+    try{a=JSON.parse(raw)}catch(e){return []}
+    if(!a||!a.length)return [];
+    return a.filter(function(w){return w&&typeof w.text==='string'&&w.text}).map(function(w){
+      return {name:typeof w.name==='string'?w.name:'',text:w.text,time:typeof w.time==='string'?w.time:''};
+    });
+  }
+  function writeWishes(a){
+    try{localStorage.setItem(WISH_KEY,JSON.stringify(a.slice(0,WISH_MAX)))}catch(e){}
+  }
+  var KH_DIGITS='០១២៣៤៥៦៧៨៩';
+  var KH_MONTHS=['មករា','កុម្ភៈ','មីនា','មេសា','ឧសភា','មិថុនា','កក្កដា','សីហា','កញ្ញា','តុលា','វិច្ឆិកា','ធ្នូ'];
+  function khNum(n){return String(n).replace(/\d/g,function(d){return KH_DIGITS[d]})}
+  function wishTime(iso){
+    var d=new Date(iso);if(isNaN(d.getTime()))d=new Date();
+    var h=d.getHours(),m=d.getMinutes(),h12=h%12||12;
+    return 'ថ្ងៃទី '+khNum(d.getDate())+' '+KH_MONTHS[d.getMonth()]+' '+khNum(d.getFullYear())
+         +' · ម៉ោង '+khNum(h12)+':'+khNum(m<10?'0'+m:m)+' '+(h<12?'ព្រឹក':'ល្ងាច');
+  }
+  function wishCard(w){
+    var card=document.createElement('article');card.className='wish-card';
+    var h=document.createElement('h3');
+    h.textContent=w.name||'ភ្ញៀវកិត្តិយស';
+    var p=document.createElement('p');
+    p.textContent=w.text;
+    var t=document.createElement('time');
+    t.dateTime=w.time||'';
+    t.textContent=wishTime(w.time);
+    card.appendChild(h);card.appendChild(p);card.appendChild(t);
+    return card;
+  }
+  function wishEmpty(){
+    var e=document.createElement('p');e.className='wish-empty';
+    e.textContent='មិនទាន់មានសារជូនពរនៅឡើយទេ — សូមផ្ញើសារដំបូងគេ។';
+    return e;
+  }
+  function renderWishes(a){
+    if(!list)return;
+    list.textContent='';
+    if(!a.length){list.appendChild(wishEmpty());return;}
+    for(var i=0;i<a.length;i++)list.appendChild(wishCard(a[i]));
+  }
+  function addWish(name,text){
+    var w={name:name||'',text:text,time:new Date().toISOString()};
+    var a=readWishes();a.unshift(w);writeWishes(a);
+    if(!list)return;
+    var e=list.querySelector('.wish-empty');
+    if(e)list.removeChild(e);
+    list.insertBefore(wishCard(w),list.firstChild);
+  }
+  renderWishes(readWishes());
+  window.addEventListener('storage',function(ev){
+    if(ev.key===WISH_KEY||ev.key===null)renderWishes(readWishes());
+  });
   btn.addEventListener('click',function(){
     var name=nm.value.trim(),text=msg.value.trim();
     if(!text){st.textContent='សូមសរសេរសារជូនពរមុនផ្ញើ';return;}
     if(!WISH_ENDPOINT){
       st.textContent='អរគុណសម្រាប់សារជូនពរ!';
       msg.value='';nm.value='';
+      addWish(name,text);
       return;
     }
     btn.disabled=true;st.textContent='កំពុងផ្ញើ...';
     fetch(WISH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name:name,message:text,time:new Date().toISOString()})})
       .then(function(r){if(!r.ok)throw new Error(r.status);
-        st.textContent='អរគុណសម្រាប់សារជូនពរ!';msg.value='';nm.value='';})
+        st.textContent='អរគុណសម្រាប់សារជូនពរ!';addWish(name,text);msg.value='';nm.value='';})
       .catch(function(){st.textContent='មិនអាចផ្ញើបានទេ សូមព្យាយាមម្តងទៀត'})
       .then(function(){btn.disabled=false;});
   });
